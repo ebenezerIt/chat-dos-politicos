@@ -17,23 +17,23 @@ import {
 })
 export class PoliticosClient {
   baseUrl = 'https://apirest2.politicos.org.br/api';
+  // Static snapshot of ranking.org.br (it has no CORS, so the browser can't call it
+  // directly). Refresh with `npm run update-ranking`.
+  rankingApiUrl = 'assets/data/ranking.json';
   listParliamentariansUrl = `${this.baseUrl}/parliamentarianranking`;
   listLawUrl = `${this.baseUrl}/law`;
   lawVoteUrl = `${this.baseUrl}/parliamentarianlawvote`;
   listParliamentarianVotesUrl = `${this.baseUrl}/parliamentarianranking/parliamentarian`;
   constructor(private httpClient: HttpClient) {}
 
-  listParliamentarians(
-    searchParams: HttpParams
-  ): Observable<ParliamentarianListResponse> {
+  listParliamentarians(): Observable<ParliamentarianListResponse> {
     const httpOptions = {
       headers: new HttpHeaders({ Accept: 'application/json' }),
-      params: searchParams,
     };
 
     return this.httpClient
       .get<ParliamentarianListResponse>(
-        this.listParliamentariansUrl,
+        this.rankingApiUrl,
         httpOptions
       )
       .pipe(retry(2), catchError(this.handleError));

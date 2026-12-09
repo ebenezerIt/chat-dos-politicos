@@ -15,5 +15,14 @@
     "pathRewrite": {
       "^/camara-api": ""
     }
+  },
+  "/ranking-api/**": {
+    "target": "https://ranking.org.br",
+    "secure": true,
+    "changeOrigin": true,
+    "logLevel": "debug",
+    "pathRewrite": {
+      "^/ranking-api": ""
+    }
   }
 }

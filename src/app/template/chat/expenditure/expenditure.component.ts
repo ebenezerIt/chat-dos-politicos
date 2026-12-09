@@ -100,12 +100,45 @@ export class ExpenditureComponent implements OnInit, OnDestroy {
   loadChart(): void {
     const canvas = document.getElementById('chart') as HTMLCanvasElement;
     const ctx = canvas?.getContext('2d');
+    if (!ctx) {
+      return;
+    }
+
+    const total = Number(this.expenditure?.cotaTotal || 0);
+    const spent = Number(this.expenditure?.cotaTotalGastou || 0);
+    const saved = Number(this.expenditure?.cotaTotalEconomizou || 0);
+
+    if (total <= 0) {
+      if (this.myChart) {
+        this.myChart.destroy();
+      }
+      this.myChart = new Chart(ctx, {
+        type: 'pie',
+        data: {
+          labels: ['Sem dados'],
+          datasets: [
+            {
+              data: [100],
+              backgroundColor: ['#d9d9d9'],
+            },
+          ],
+        },
+        options: {
+          plugins: {
+            tooltip: {
+              enabled: false,
+            },
+          },
+        },
+      });
+      return;
+    }
 
     const percentTotalSpent = Math.round(
-      (100 * this.expenditure.cotaTotalGastou) / this.expenditure.cotaTotal
+      (100 * spent) / total
     );
     const percentTotalSaved = Math.round(
-      (100 * this.expenditure.cotaTotalEconomizou) / this.expenditure.cotaTotal
+      (100 * saved) / total
     );
 
     const plugin = {

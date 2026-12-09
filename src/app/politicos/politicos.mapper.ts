@@ -78,7 +78,9 @@ export class PoliticosMapper {
   shrinkParliamentarian(parliamentarian: Parliamentarian): Parliamentarian {
     const shrink = new Parliamentarian();
     shrink.id = parliamentarian.id;
-    // shrink.photo = parliamentarian.photo;
+    shrink.camaraId = parliamentarian.camaraId;
+    // Keep external photo URL for fallback when thumbnail is missing.
+    shrink.photo = parliamentarian.photo;
     shrink.name = parliamentarian.name;
     shrink.nickname = parliamentarian.nickname;
     shrink.position = parliamentarian.position;

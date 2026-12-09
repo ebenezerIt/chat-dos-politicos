@@ -32,7 +32,9 @@
           fxLayoutAlign="space-around center"
           fxLayoutGap="10px"
           style="height: 100%; text-align: center">
-          <span> Não há processos judiciais para esse parlamentar </span>
+          <span *ngIf="!loading">
+            Dados de processos não estão disponíveis nesta nova fonte de ranking.
+          </span>
         </div>
       </div>
     </div>

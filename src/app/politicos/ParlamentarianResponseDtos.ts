@@ -82,6 +82,8 @@ export interface Ranking {
 
 export class Parliamentarian {
   id: number;
+  // Deputy id on dadosabertos.camara.leg.br (null for senators)
+  camaraId?: number | null;
   status?: number;
   statusId: number;
   state?: any;

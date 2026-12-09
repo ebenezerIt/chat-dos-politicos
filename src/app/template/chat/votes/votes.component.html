@@ -8,11 +8,14 @@
         <div class="messageContent">
           <span (click)="openDialog(message?.law)"> {{ message?.law?.number }} 👁 </span>
           <div class="time">
-            <ng-container *ngIf="message?.lawStatusId != 5">
+            <ng-container *ngIf="message?.lawStatusId >= 1 && message?.lawStatusId <= 4">
               Votou
               <span *ngIf="message?.lawStatusId === 1" style="font-weight: bold; color: green">SIM</span>
               <span *ngIf="message?.lawStatusId === 2" style="font-weight: bold; color: red">NÃO</span>
+              <span *ngIf="message?.lawStatusId === 3" style="font-weight: bold; color: #767676">ABSTENÇÃO</span>
+              <span *ngIf="message?.lawStatusId === 4" style="font-weight: bold; color: #ff5a00">OBSTRUÇÃO</span>
             </ng-container>
+            <span *ngIf="message?.lawStatusId === 6" style="font-weight: bold; color: #767676">PRESIDIU (NÃO VOTA)</span>
             <span *ngIf="message?.lawStatusId === 5" style="font-weight: bold; color: #ff5a00">NÃO VOTOU</span>
             {{ message?.law?.dateVoting | date: 'dd/MM/yyyy' }}
           </div>
@@ -23,7 +26,7 @@
       <div class="message">
         <div class="messageContent">
           <span style="color: #767676">
-            Dados de votações não estão disponíveis nesta nova fonte de ranking.
+            Por enquanto as votações vêm dos dados abertos da Câmara e estão disponíveis apenas para deputados federais.
           </span>
         </div>
       </div>

@@ -6,10 +6,12 @@ import {
   HttpParams,
 } from '@angular/common/http';
 import { map, Observable, throwError } from 'rxjs';
-import { catchError, retry } from 'rxjs/operators';
+import { catchError, retry, shareReplay } from 'rxjs/operators';
 import {
   ParliamentarianListResponse,
   ParliamentarianSingleResponse,
+  CamaraVotacoesSnapshot,
+  CamaraDeputyVote,
 } from './ParlamentarianResponseDtos';
 
 @Injectable({
@@ -20,6 +22,11 @@ export class PoliticosClient {
   // Static snapshot of ranking.org.br (it has no CORS, so the browser can't call it
   // directly). Refresh with `npm run update-ranking`.
   rankingApiUrl = 'assets/data/ranking.json';
+  // Static snapshot of the Câmara open data votes (dadosabertos.camara.leg.br).
+  // Refresh with `npm run update-votes`; the deploy workflow rebuilds it.
+  camaraVotacoesUrl = 'assets/data/votacoes.json';
+  camaraDeputyVotesUrl = 'assets/data/votos';
+  private camaraVotacoes$?: Observable<CamaraVotacoesSnapshot>;
   listParliamentariansUrl = `${this.baseUrl}/parliamentarianranking`;
   listLawUrl = `${this.baseUrl}/law`;
   lawVoteUrl = `${this.baseUrl}/parliamentarianlawvote`;
@@ -37,6 +44,23 @@ export class PoliticosClient {
         httpOptions
       )
       .pipe(retry(2), catchError(this.handleError));
+  }
+
+  /** All the main plenary votes in the snapshot, loaded once per session */
+  getCamaraVotacoes(): Observable<CamaraVotacoesSnapshot> {
+    if (!this.camaraVotacoes$) {
+      this.camaraVotacoes$ = this.httpClient
+        .get<CamaraVotacoesSnapshot>(this.camaraVotacoesUrl)
+        .pipe(shareReplay(1));
+    }
+    return this.camaraVotacoes$;
+  }
+
+  /** How one deputy voted: [votacaoId, voteCode] pairs, keyed by Câmara deputy id */
+  getCamaraDeputyVotes(camaraId: number): Observable<CamaraDeputyVote[]> {
+    return this.httpClient.get<CamaraDeputyVote[]>(
+      `${this.camaraDeputyVotesUrl}/${camaraId}.json`
+    );
   }
 
   getParliamentarianVotesById(

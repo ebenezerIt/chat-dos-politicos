@@ -1,5 +1,4 @@
 import { Injectable } from '@angular/core';
-import { HttpParams } from '@angular/common/http';
 import { map, Observable, Subject } from 'rxjs';
 import {
   Expenditure,
@@ -24,10 +23,15 @@ export class PoliticosRepository {
     const localParliamentariansResponse: ParliamentarianListResponse =
       this.localStorage.get('listParliamentarians');
     const observableReturn = new Subject<ParliamentarianListResponse>();
+    // Discard caches written before the ranking snapshot (no photos / Câmara ids)
+    const cachedHasPhotos = !!localParliamentariansResponse?.data?.some(
+      item => !!item?.parliamentarian?.photo && !!item?.parliamentarian?.camaraId
+    );
 
     if (
       localParliamentariansResponse &&
-      !this.localStorage.isLocalStorageExpired()
+      !this.localStorage.isLocalStorageExpired() &&
+      cachedHasPhotos
     ) {
       setTimeout(() => observableReturn.next(localParliamentariansResponse), 0);
     } else {
@@ -45,16 +49,50 @@ export class PoliticosRepository {
   }
 
   private requestListParliamentarians(): Observable<ParliamentarianListResponse> {
-    const searchParams = new HttpParams()
-      .append('Include', 'Parliamentarian.State')
-      .append('Include', 'Parliamentarian.Party')
-      .append('Include', 'Parliamentarian.Organ')
-      .append('Include', 'Parliamentarian')
-      .append('take', 700)
-      .append('StatusId', 1)
-      .append('OrderBy', 'scoreRanking')
-      .append('Year', 2025);
-    return this.politicosClient.listParliamentarians(searchParams);
+    return this.politicosClient
+      .listParliamentarians()
+      .pipe(map((response: any) => this.mapRankingApiResponse(response)));
+  }
+
+  private mapRankingApiResponse(response: any): ParliamentarianListResponse {
+    const mapped = new ParliamentarianListResponse();
+    const items = Array.isArray(response?.items) ? response.items : [];
+
+    mapped.success = true;
+    mapped.errors = [];
+    mapped.request = new Date();
+    mapped.data = items.map((item: any, index: number) => ({
+      parliamentarianId: item?.id,
+      scoreRanking:
+        item?.composicao_pontuacao?.pontuacao ??
+        item?.composicao_pontuacao?.ranking_geral ??
+        0,
+      scoreRankingByPosition:
+        item?.composicao_pontuacao?.ranking_geral ?? index + 1,
+      scoreTotal: item?.composicao_pontuacao?.pontuacao ?? 0,
+      parliamentarian: {
+        id: item?.id,
+        camaraId: item?.id_camara ?? null,
+        name: item?.nome || '',
+        nickname: item?.nome_eleitoral || item?.nome || '',
+        position: item?.cargo || '',
+        photo: item?.url_foto || '',
+        latestMessage: '...',
+        latestMessageRead: true,
+        latestLawStatusId: 0,
+        isReelection: false,
+        party: {
+          prefix: item?.partido || '',
+          photo: undefined,
+        },
+        state: {
+          prefix: item?.uf || '',
+          photo: undefined,
+        },
+      },
+    })) as ParliamentarianListResponse['data'];
+
+    return mapped;
   }
 
   getParliamentarianVotesById(

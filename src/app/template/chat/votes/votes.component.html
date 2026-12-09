@@ -1,22 +1,33 @@
 <div id="body" ngClass.lt-md="mobile-padding-msg">
   <ng-container *ngIf="conversation; else skeleton">
-    <div
-      class="message"
-      *ngFor="let message of sortedVotes; trackBy: trackByLawVote"
-    >
-      <div class="messageContent">
-        <span (click)="openDialog(message?.law)"> {{ message?.law?.number }} 👁 </span>
-        <div class="time">
-          <ng-container *ngIf="message?.lawStatusId != 5">
-            Votou
-            <span *ngIf="message?.lawStatusId === 1" style="font-weight: bold; color: green">SIM</span>
-            <span *ngIf="message?.lawStatusId === 2" style="font-weight: bold; color: red">NÃO</span>
-          </ng-container>
-          <span *ngIf="message?.lawStatusId === 5" style="font-weight: bold; color: #ff5a00">NÃO VOTOU</span>
-          {{ message?.law?.dateVoting | date: 'dd/MM/yyyy' }}
+    <ng-container *ngIf="sortedVotes.length; else noVotes">
+      <div
+        class="message"
+        *ngFor="let message of sortedVotes; trackBy: trackByLawVote"
+      >
+        <div class="messageContent">
+          <span (click)="openDialog(message?.law)"> {{ message?.law?.number }} 👁 </span>
+          <div class="time">
+            <ng-container *ngIf="message?.lawStatusId != 5">
+              Votou
+              <span *ngIf="message?.lawStatusId === 1" style="font-weight: bold; color: green">SIM</span>
+              <span *ngIf="message?.lawStatusId === 2" style="font-weight: bold; color: red">NÃO</span>
+            </ng-container>
+            <span *ngIf="message?.lawStatusId === 5" style="font-weight: bold; color: #ff5a00">NÃO VOTOU</span>
+            {{ message?.law?.dateVoting | date: 'dd/MM/yyyy' }}
+          </div>
         </div>
       </div>
-    </div>
+    </ng-container>
+    <ng-template #noVotes>
+      <div class="message">
+        <div class="messageContent">
+          <span style="color: #767676">
+            Dados de votações não estão disponíveis nesta nova fonte de ranking.
+          </span>
+        </div>
+      </div>
+    </ng-template>
   </ng-container>
   <ng-template #skeleton>
     <app-skeleton-msg-list [index]="5"></app-skeleton-msg-list>

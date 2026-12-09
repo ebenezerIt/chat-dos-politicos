@@ -1,0 +1,19 @@
+{
+  "/api/*": {
+    "target": "https://apirest.politicos.org.br/api/",
+    "secure": false,
+    "changeOrigin": true,
+    "pathRewrite": {
+      "^/api": ""
+    }
+  },
+  "/camara-api/**": {
+    "target": "https://dadosabertos.camara.leg.br",
+    "secure": true,
+    "changeOrigin": true,
+    "logLevel": "debug",
+    "pathRewrite": {
+      "^/camara-api": ""
+    }
+  }
+}

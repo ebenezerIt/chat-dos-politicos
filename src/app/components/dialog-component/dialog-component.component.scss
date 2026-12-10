@@ -1,3 +1,16 @@
-.mat-dialog-content {
-  max-width: 500px;
+.message.collapsed ::ng-deep .ementa {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: -4px 0 8px;
+  color: #45bf57;
+  cursor: pointer;
+  font-size: 13px;
 }

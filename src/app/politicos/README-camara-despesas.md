@@ -1,144 +1,26 @@
-# Client da Câmara dos Deputados - Despesas
+# Despesas dos parlamentares (página "Gastos")
 
-Este client permite acessar os dados de despesas dos deputados através da API oficial da Câmara dos Deputados.
+`CamaraDespesasClient` e `PoliticosService.getDespesas(parliamentarianId, ano)` trazem
+todas as despesas de um parlamentar num ano, no formato comum `Despesa` (`despesas.ts`).
 
-## Endpoint Base
-```
-https://dadosabertos.camara.leg.br/api/v2
-```
+## Deputados: API da Câmara
 
-## Como Usar
+`GET https://dadosabertos.camara.leg.br/api/v2/deputados/{idCamara}/despesas?ano=&pagina=&itens=100`
 
-### 1. Injeção do Client
-```typescript
-import { CamaraDespesasClient } from './camara-despesas.client';
+- A API envia `Access-Control-Allow-Origin: *`, então o navegador chama direto
+  (em desenvolvimento o proxy `/camara-api` de `src/proxy.conf.json` encaminha).
+- A resposta é paginada (15 itens por padrão, no máximo 100). O client lê o link
+  `last` da primeira página e busca todas as outras.
+- `valorLiquido` vem com o sinal trocado na maioria das linhas; o valor usado é
+  `valorDocumento - valorGlosa`, que bate com o portal da Câmara.
+- O id da Câmara vem do `id_camara` do ranking (`assets/data/ranking.json`).
 
-constructor(private camaraDespesasClient: CamaraDespesasClient) {}
-```
+A cota anual mostrada é uma estimativa: a soma dos limites mensais da CEAP do estado
+(`limiteMensalCeap` em `despesas.ts`, Ato da Mesa nº 43/2009 com o reajuste de 2026).
 
-### 2. Métodos Disponíveis
+## Senadores: snapshot dos dados abertos do Senado
 
-#### Buscar todas as despesas de um deputado
-```typescript
-getDespesasByDeputadoId(
-  deputadoId: number,
-  ano?: number,
-  mes?: number,
-  pagina?: number,
-  itens?: number
-): Observable<CamaraDespesasResponse>
-```
-
-#### Buscar despesas por ano
-```typescript
-getDespesasByDeputadoIdAndAno(
-  deputadoId: number,
-  ano: number
-): Observable<CamaraDespesasResponse>
-```
-
-#### Buscar despesas por ano e mês
-```typescript
-getDespesasByDeputadoIdAndAnoMes(
-  deputadoId: number,
-  ano: number,
-  mes: number
-): Observable<CamaraDespesasResponse>
-```
-
-### 3. Exemplo de Uso
-
-```typescript
-// Buscar despesas do deputado ID 204554 para 2024
-this.camaraDespesasClient
-  .getDespesasByDeputadoIdAndAno(204554, 2024)
-  .subscribe({
-    next: (response) => {
-      console.log('Despesas:', response.dados);
-      // response.dados contém array de CamaraDespesa[]
-    },
-    error: (error) => {
-      console.error('Erro:', error);
-    }
-  });
-```
-
-### 4. Estrutura da Resposta
-
-```typescript
-interface CamaraDespesasResponse {
-  dados: CamaraDespesa[];
-  links: {
-    first: string;
-    last: string;
-    next: string;
-    prev: string;
-  };
-}
-
-interface CamaraDespesa {
-  ano: number;
-  mes: number;
-  tipoDocumento: string;
-  tipoDespesa: string;
-  codDocumento: number;
-  codTipoDocumento: number;
-  codTipoDespesa: number;
-  dataDocumento: string;
-  numDocumento: string;
-  valorDocumento: number;
-  urlDocumento: string;
-  nomeFornecedor: string;
-  cnpjCpfFornecedor: string;
-  valor: number;
-  dataEmpenho: string;
-  dataLiquidacao: string;
-  dataPagamento: string;
-  numRessarcimento: string;
-  idLote: number;
-  parcela: number;
-}
-```
-
-### 5. Integração com PoliticosService
-
-O client já está integrado ao `PoliticosService` com os seguintes métodos:
-
-```typescript
-// No PoliticosService
-getCamaraDespesasByDeputadoId(deputadoId: number, ano?: number, mes?: number)
-getCamaraDespesasByDeputadoIdAndAno(deputadoId: number, ano: number)
-getCamaraDespesasByDeputadoIdAndAnoMes(deputadoId: number, ano: number, mes: number)
-```
-
-### 6. Exemplo no Componente
-
-```typescript
-// No componente
-constructor(private politicosService: PoliticosService) {}
-
-loadDespesas() {
-  this.politicosService
-    .getCamaraDespesasByDeputadoIdAndAno(204554, 2024)
-    .subscribe({
-      next: (response) => {
-        this.despesas = response.dados;
-      },
-      error: (error) => {
-        console.error('Erro ao buscar despesas:', error);
-      }
-    });
-}
-```
-
-## Parâmetros da API
-
-- `deputadoId`: ID do deputado na API da Câmara
-- `ano`: Ano das despesas (opcional)
-- `mes`: Mês das despesas (opcional)
-- `pagina`: Número da página para paginação (opcional)
-- `itens`: Quantidade de itens por página (opcional)
-
-## Tratamento de Erros
-
-O client inclui tratamento de erros com retry automático (2 tentativas) e logs detalhados de erro. 
+A API CEAPS (`https://adm.senado.gov.br/adm-dadosabertos/api/v1/senadores/despesas_ceaps/{ano}`)
+não tem CORS. O workflow de deploy roda `npm run update-senado-despesas`, que grava
+`src/assets/data/senado-despesas/<codSenador>-<ano>.json` (fora do git). O `codSenador`
+é o número da foto oficial do senador (`senador<cod>.jpg`).

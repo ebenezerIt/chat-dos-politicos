@@ -11,57 +11,49 @@ body {
     text-decoration: none;
   }
 }
+// Dialogs (law details): centred, sized to their content (no Material overlay theme is loaded)
 mat-dialog-container {
   position: fixed;
-  top: 20%;
-  bottom: 10%;
+  top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
-  height: unset !important;
-  min-height: min-content !important;
-  width: 550px !important;
-  margin: auto !important;
-  background-color: white;
+  transform: translate(-50%, -50%) !important;
   z-index: 100000;
-  overflow: hidden !important;
+  box-sizing: border-box;
+  width: 480px !important;
+  max-width: 90vw;
+  max-height: 80vh;
+  height: auto !important;
+  padding: 16px 20px 12px !important;
+  background-color: white;
   border: 1px solid green;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column;
+
+  .mat-dialog-title {
+    font-size: 18px;
+    line-height: 24px;
+    margin: 0 0 8px;
+  }
 
   mat-dialog-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-height: 60vh !important;
     overflow-x: hidden !important;
-    padding: 10px !important;
-    max-height: 40vh !important;
-    max-width: 500px;
+    font-size: 14px;
+    line-height: 20px;
+
+    p {
+      margin: 0 0 8px;
+    }
   }
 
   .mat-dialog-actions {
     justify-content: flex-end;
-  }
-}
-
-@media (max-width: 800px) {
-  mat-dialog-container {
-    position: fixed;
-    top: 20%;
-    bottom: 10%;
-    left: 10%;
-    height: unset !important;
-    min-height: min-content !important;
-    width: 80vw !important;
-    margin: auto !important;
-    background-color: white;
-    z-index: 100000;
-    overflow: hidden !important;
-    border: 1px solid green;
-
-    mat-dialog-content {
-      overflow-x: hidden !important;
-      padding: 10px !important;
-      max-height: 40vh !important;
-    }
-
-    .mat-dialog-actions {
-      justify-content: flex-end;
-    }
+    min-height: 0;
+    margin: 0;
+    padding: 4px 0 0;
   }
 }
 

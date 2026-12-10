@@ -136,7 +136,7 @@ export class PoliticosService {
             myRankingTitle: votacao.titulo,
             dateVoting: votacao.data,
             description:
-              `<p>${escapeHtml(votacao.ementa)}</p>` +
+              `<p class="ementa">${escapeHtml(votacao.ementa)}</p>` +
               `<p><b>Resultado:</b> ${escapeHtml(votacao.resultado)}` +
               (votacao.votosSim != null
                 ? ` (Sim: ${votacao.votosSim}; Não: ${votacao.votosNao})`

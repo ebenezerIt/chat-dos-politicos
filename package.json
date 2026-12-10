@@ -10,7 +10,8 @@
     "e2e": "ng e2e",
     "format": "prettier --write \"src/**/*.{ts,html,scss,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss,css,json}\"",
-    "update-ranking": "node scripts/update-ranking-snapshot.mjs"
+    "update-ranking": "node scripts/update-ranking-snapshot.mjs",
+    "update-votes": "node scripts/update-votes-snapshot.mjs"
   },
   "private": true,
   "dependencies": {

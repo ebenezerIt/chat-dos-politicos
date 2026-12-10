@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # Weekly rebuild so the Câmara votes snapshot stays current (Mondays 06:00 UTC)
+  # Weekly rebuild so the Câmara votes and Senado expenses snapshots stay current (Mondays 06:00 UTC)
   schedule:
     - cron: '0 6 * * 1'
 
@@ -31,6 +31,11 @@ jobs:
       # Câmara open data votes; if the Câmara is unreachable the site still
       # deploys and the votes page shows its "not available" message
       - run: node scripts/update-votes-snapshot.mjs
+        continue-on-error: true
+
+      # Senado open data expenses (CEAPS has no CORS); if it is unreachable the
+      # site still deploys and senators' expenses show as empty
+      - run: node scripts/update-senado-despesas-snapshot.mjs
         continue-on-error: true
 
       - uses: actions/setup-node@v4

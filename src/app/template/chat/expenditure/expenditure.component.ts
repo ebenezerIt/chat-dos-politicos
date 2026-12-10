@@ -1,6 +1,14 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
-import { Observable, Subject } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
+import { Component, OnDestroy } from '@angular/core';
+import { BehaviorSubject, combineLatest, of, Subject } from 'rxjs';
+import {
+  catchError,
+  distinctUntilChanged,
+  filter,
+  map,
+  switchMap,
+  takeUntil,
+  tap,
+} from 'rxjs/operators';
 import { PoliticosService } from '../../../politicos/politicos.service';
 import { Store } from '@ngrx/store';
 import { parliamentariansReducerInterface } from '../../../stores/parliamentarians/parliamentarians.reducer';
@@ -9,30 +17,63 @@ import { Chart, registerables } from 'chart.js';
 import { RoutesReducerInterface } from '../../../stores/routes/route.reducer';
 import { setSelectedRoute } from '../../../stores/routes/route.actions';
 import { RouteEnum } from '../../../constants/route-enum';
-import { PARLIAMENTARIAN_TO_CAMARA_ID_MAP } from '../../../politicos/parlamentares-map';
+import {
+  Despesa,
+  FonteDespesas,
+  limiteCeapNoAno,
+  senadoIdFromPhoto,
+} from '../../../politicos/despesas';
 
 Chart.register(...registerables);
+
+interface DespesaPorTipo {
+  tipoDespesa: string;
+  valor: number;
+  quantidade: number;
+  percentual: number;
+}
+
+/** First year of the 57th legislature, and of the Senado snapshot */
+const PRIMEIRO_ANO = 2023;
 
 @Component({
   selector: 'app-expenditure',
   templateUrl: './expenditure.component.html',
   styleUrls: ['./expenditure.component.scss'],
 })
-export class ExpenditureComponent implements OnInit, OnDestroy {
+export class ExpenditureComponent implements OnDestroy {
   private destroy$ = new Subject<void>();
+  private ano$: BehaviorSubject<number>;
+  private myChart: Chart | null = null;
+
   conversation;
-  expenditure;
-  myChart;
-  camaraDespesas: any[] = [];
-  currentPage = 1;
-  itemsPerPage = 20;
-  loadingReceipts = false;
-  selectedYear: number = 2025; 
+  parlamentar;
+  fonte: FonteDespesas | null = null;
+
+  readonly anoAtual = new Date().getFullYear();
+  readonly anos: number[] = [];
+  selectedYear: number;
   selectedMonth: number | null = null;
-  totalReceipts = 0;
+
+  /** Every expense of the selected year */
+  despesasAno: Despesa[] = [];
+  /** Expenses of the selected month (or year) */
+  despesas: Despesa[] = [];
+  despesasPorTipo: DespesaPorTipo[] = [];
+  totalPeriodo = 0;
+
+  /** Quota summary of the selected year */
+  limiteAno: number | null = null;
+  gastoAno = 0;
+  economizadoAno: number | null = null;
+
+  loading = false;
   apiError: string | null = null;
-  showComparativeTable = true;
-  months = [
+
+  currentPage = 1;
+  readonly itemsPerPage = 20;
+
+  readonly months = [
     { value: 1, label: 'Jan' },
     { value: 2, label: 'Fev' },
     { value: 3, label: 'Mar' },
@@ -44,7 +85,7 @@ export class ExpenditureComponent implements OnInit, OnDestroy {
     { value: 9, label: 'Set' },
     { value: 10, label: 'Out' },
     { value: 11, label: 'Nov' },
-    { value: 12, label: 'Dez' }
+    { value: 12, label: 'Dez' },
   ];
 
   constructor(
@@ -54,125 +95,222 @@ export class ExpenditureComponent implements OnInit, OnDestroy {
       route: RoutesReducerInterface;
     }>
   ) {
-    store.select('parliamentarians')
-      .pipe(takeUntil(this.destroy$))
-      .subscribe(parliamentarians => {
+    for (let ano = this.anoAtual; ano >= PRIMEIRO_ANO; ano--) {
+      this.anos.push(ano);
+    }
+    this.selectedYear = this.anoAtual;
+    this.ano$ = new BehaviorSubject(this.selectedYear);
+
+    const parliamentarianId$ = store.select('parliamentarians').pipe(
+      tap(parliamentarians => {
         this.conversation = parliamentarians.currentConversation;
-        
-        // Add null check to prevent errors
-        if (!this.conversation || !this.conversation.parliamentarianRanking) {
-          console.warn('Conversation or parliamentarianRanking not available yet');
-          return;
-        }
-        
-        this.politicosService
-          .getExpenditureById(
-            this.conversation.parliamentarianRanking.parliamentarianId
+        this.parlamentar =
+          this.conversation?.parliamentarianRanking?.parliamentarian ?? null;
+      }),
+      map(
+        parliamentarians =>
+          parliamentarians.currentConversation?.parliamentarianRanking
+            ?.parliamentarianId
+      ),
+      filter(id => !!id),
+      distinctUntilChanged()
+    );
+
+    // switchMap drops the answer for a previous parliamentarian or year
+    combineLatest([parliamentarianId$, this.ano$])
+      .pipe(
+        tap(() => {
+          this.loading = true;
+          this.apiError = null;
+        }),
+        switchMap(([id, ano]) =>
+          this.politicosService.getDespesas(id, ano).pipe(
+            map(result => ({ ano, ...result, error: null })),
+            catchError(error =>
+              of({
+                ano,
+                fonte: null,
+                despesas: [] as Despesa[],
+                error:
+                  error?.message || 'Não foi possível carregar as despesas.',
+              })
+            )
           )
-          .pipe(takeUntil(this.destroy$))
-          .subscribe(expenditure => {
-            this.expenditure = expenditure;
-            if (this.myChart) this.myChart.destroy();
-            this.loadChart();
-            
-            // Load Câmara expenses
-            this.loadCamaraDespesas();
-          });
+        ),
+        takeUntil(this.destroy$)
+      )
+      .subscribe(result => {
+        this.loading = false;
+        this.apiError = result.error;
+        this.fonte = result.fonte;
+        this.despesasAno = result.despesas;
+        this.updateResumoAno(result.ano);
+        this.updatePeriodo();
       });
 
     store.dispatch(setSelectedRoute({ route: RouteEnum.EXPENDITURE }));
   }
 
-  ngOnInit(): void {
-    // Scroll to top when component initializes
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  get isSenador(): boolean {
+    return /senador/i.test(this.parlamentar?.position || '');
   }
 
-  reaisPorExtenso(amount): string {
-    return !amount
-      ? ''
-      : extenso(amount.toString().replace('.', ','), {
-          mode: 'currency',
-          currency: { type: 'BRL' },
-        });
+  get casa(): string {
+    return this.isSenador ? 'Senado Federal' : 'Câmara dos Deputados';
   }
 
-  loadChart(): void {
-    const canvas = document.getElementById('chart') as HTMLCanvasElement;
+  get periodoLabel(): string {
+    const mes = this.selectedMonth
+      ? this.months[this.selectedMonth - 1].label
+      : 'Todos os meses';
+    return `${this.selectedYear} - ${mes}`;
+  }
+
+  get paginatedReceipts(): Despesa[] {
+    const start = (this.currentPage - 1) * this.itemsPerPage;
+    return this.despesas.slice(start, start + this.itemsPerPage);
+  }
+
+  get totalPages(): number {
+    return Math.ceil(this.despesas.length / this.itemsPerPage);
+  }
+
+  reaisPorExtenso(amount: number | null): string {
+    if (!amount || amount < 0) {
+      return '';
+    }
+    return extenso(amount.toFixed(2).replace('.', ','), {
+      mode: 'currency',
+      currency: { type: 'BRL' },
+    });
+  }
+
+  onYearChange(): void {
+    this.selectedYear = Number(this.selectedYear);
+    this.selectedMonth = null;
+    this.ano$.next(this.selectedYear);
+  }
+
+  selectMonth(month: number): void {
+    this.selectedMonth = this.selectedMonth === month ? null : month;
+    this.updatePeriodo();
+  }
+
+  clearMonthFilter(): void {
+    this.selectedMonth = null;
+    this.updatePeriodo();
+  }
+
+  goToPage(page: number): void {
+    if (page >= 1 && page <= this.totalPages) {
+      this.currentPage = page;
+      document
+        .querySelector('[data-receipts]')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  openReceipt(url: string): void {
+    if (url) {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  openSiteOficial(): void {
+    window.open(this.buildSiteOficialUrl(), '_blank', 'noopener');
+  }
+
+  trackByDespesa(index: number, despesa: Despesa): string {
+    return `${despesa.documento}-${despesa.data}-${despesa.valor}-${index}`;
+  }
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+    this.myChart?.destroy();
+  }
+
+  private updateResumoAno(ano: number): void {
+    this.gastoAno = round2(sum(this.despesasAno));
+    // The Câmara quota depends on the state; the Senado one is not published per senator
+    this.limiteAno =
+      this.fonte === 'camara'
+        ? limiteCeapNoAno(this.parlamentar?.state?.prefix, ano)
+        : null;
+    this.economizadoAno =
+      this.limiteAno != null ? round2(this.limiteAno - this.gastoAno) : null;
+    // The canvas is inside an *ngIf: draw once Angular has rendered it
+    setTimeout(() => this.loadChart());
+  }
+
+  private updatePeriodo(): void {
+    this.currentPage = 1;
+    this.despesas = this.selectedMonth
+      ? this.despesasAno.filter(despesa => despesa.mes === this.selectedMonth)
+      : this.despesasAno;
+    this.totalPeriodo = round2(sum(this.despesas));
+
+    const porTipo = new Map<string, DespesaPorTipo>();
+    for (const despesa of this.despesas) {
+      const item = porTipo.get(despesa.tipoDespesa) ?? {
+        tipoDespesa: despesa.tipoDespesa,
+        valor: 0,
+        quantidade: 0,
+        percentual: 0,
+      };
+      item.valor += despesa.valor;
+      item.quantidade += 1;
+      porTipo.set(despesa.tipoDespesa, item);
+    }
+    this.despesasPorTipo = [...porTipo.values()]
+      .map(item => ({
+        ...item,
+        valor: round2(item.valor),
+        percentual:
+          this.totalPeriodo > 0 ? (100 * item.valor) / this.totalPeriodo : 0,
+      }))
+      .sort((a, b) => b.valor - a.valor);
+  }
+
+  private loadChart(): void {
+    this.myChart?.destroy();
+    this.myChart = null;
+    const canvas = document.getElementById('chart') as HTMLCanvasElement | null;
     const ctx = canvas?.getContext('2d');
-    if (!ctx) {
+    if (!ctx || !this.limiteAno) {
       return;
     }
 
-    const total = Number(this.expenditure?.cotaTotal || 0);
-    const spent = Number(this.expenditure?.cotaTotalGastou || 0);
-    const saved = Number(this.expenditure?.cotaTotalEconomizou || 0);
-
-    if (total <= 0) {
-      if (this.myChart) {
-        this.myChart.destroy();
-      }
-      this.myChart = new Chart(ctx, {
-        type: 'pie',
-        data: {
-          labels: ['Sem dados'],
-          datasets: [
-            {
-              data: [100],
-              backgroundColor: ['#d9d9d9'],
-            },
-          ],
-        },
-        options: {
-          plugins: {
-            tooltip: {
-              enabled: false,
-            },
-          },
-        },
-      });
-      return;
-    }
-
-    const percentTotalSpent = Math.round(
-      (100 * spent) / total
+    const gastou = Math.min(
+      100,
+      Math.max(0, Math.round((100 * this.gastoAno) / this.limiteAno))
     );
-    const percentTotalSaved = Math.round(
-      (100 * saved) / total
-    );
+    const economizou = 100 - gastou;
 
-    const plugin = {
-      id: 'tooltips',
-
+    const labels = {
+      id: 'labels',
       afterDraw(chart: Chart) {
-        chart.ctx.save();
-
-        chart.data.datasets.forEach((_dataset, i) => {
-          chart.getDatasetMeta(i).data.forEach((datapoint, index) => {
-            const { x, y } = datapoint.tooltipPosition();
-
-            const text = `${chart.data.labels[index]}: ${chart.data.datasets[i].data[index]} %`;
-            const textWidth = ctx.measureText(text).width;
-            chart.ctx.fillStyle = 'rgba(0,0,0,0.8)';
-            chart.ctx.fillRect(
-              x - (textWidth + 10) / 2,
-              y - 25,
-              textWidth + 10,
-              20
-            );
-
-            chart.ctx.beginPath();
-            chart.ctx.moveTo(x, y);
-            chart.ctx.lineTo(x - 5, y - 5);
-            chart.ctx.lineTo(x + 5, y - 5);
-            chart.ctx.fill();
-            chart.ctx.restore();
-
-            chart.ctx.font = '12px Arial';
-            chart.ctx.fillStyle = 'white';
-            chart.ctx.fillText(text, x - textWidth / 2, y - 15);
-            chart.ctx.restore();
-          });
+        const c = chart.ctx;
+        chart.getDatasetMeta(0).data.forEach((datapoint, index) => {
+          const value = chart.data.datasets[0].data[index] as number;
+          if (!value) {
+            return;
+          }
+          const { x, y } = datapoint.tooltipPosition(true);
+          const text = `${chart.data.labels[index]}: ${value}%`;
+          c.save();
+          c.font = '12px Arial';
+          const width = c.measureText(text).width;
+          c.fillStyle = 'rgba(0,0,0,0.8)';
+          c.fillRect(x - (width + 10) / 2, y - 25, width + 10, 20);
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x - 5, y - 5);
+          c.lineTo(x + 5, y - 5);
+          c.fill();
+          c.fillStyle = 'white';
+          c.fillText(text, x - width / 2, y - 11);
+          c.restore();
         });
       },
     };
@@ -180,338 +318,46 @@ export class ExpenditureComponent implements OnInit, OnDestroy {
     this.myChart = new Chart(ctx, {
       type: 'pie',
       data: {
-        labels: ['Gastou', 'Economizou'],
+        labels: ['Gastou', 'Não utilizou'],
         datasets: [
           {
-            label: 'My First Dataset',
-            data: [percentTotalSpent, percentTotalSaved],
+            data: [gastou, economizou],
             backgroundColor: ['#d10202', 'green'],
             hoverOffset: 4,
           },
         ],
       },
-      options: {
-        plugins: {
-          tooltip: {
-            enabled: false,
-          },
-        },
-      },
-      plugins: [plugin],
+      options: { plugins: { tooltip: { enabled: false } } },
+      plugins: [labels],
     });
   }
 
-  loadCamaraDespesas(): void {
-    if (!this.conversation || !this.conversation.parliamentarianRanking) {
-      console.error('Conversation or parliamentarianRanking is not available');
-      this.apiError = 'Dados do parlamentar não disponíveis';
-      this.loadingReceipts = false;
-      return;
+  private buildSiteOficialUrl(): string {
+    if (this.isSenador) {
+      const cod = senadoIdFromPhoto(this.parlamentar?.photo);
+      return cod
+        ? `https://www6g.senado.leg.br/transparencia/sen/${cod}/?ano=${this.selectedYear}`
+        : 'https://www6g.senado.leg.br/transparencia/sen/';
     }
-
-    // Prevent multiple simultaneous calls
-    if (this.loadingReceipts) {
-      console.log('Already loading receipts, skipping duplicate call');
-      return;
-    }
-
-    this.loadingReceipts = true;
-    this.apiError = null;
-    const parliamentarianId = this.conversation.parliamentarianRanking.parliamentarianId;
-    
-    console.log('Loading receipts for parliamentarian ID:', parliamentarianId);
-    console.log('Year:', this.selectedYear, 'Month:', this.selectedMonth);
-    
-    let request: Observable<any>;
-    
-    if (this.selectedMonth) {
-      request = this.politicosService.getCamaraDespesasByParliamentarianIdAndAnoMes(
-        parliamentarianId,
-        this.selectedYear,
-        this.selectedMonth
-      );
-    } else {
-      request = this.politicosService.getCamaraDespesasByParliamentarianIdAndAno(
-        parliamentarianId,
-        this.selectedYear
-      );
-    }
-    
-    request.subscribe({
-      next: (response) => {
-        console.log('API Response:', response);
-        console.log('Response type:', typeof response);
-        console.log('Response keys:', response ? Object.keys(response) : 'null');
-        console.log('Response.dados:', response?.dados);
-        console.log('Response.dados type:', Array.isArray(response?.dados));
-        console.log('Receipts found:', response?.dados?.length || 0);
-        
-        // Ensure we have the dados array - handle different response structures
-        let dados = [];
-        if (response) {
-          if (Array.isArray(response.dados)) {
-            dados = response.dados;
-          } else if (Array.isArray(response)) {
-            // Response might be the array directly
-            dados = response;
-          } else if (response.data && Array.isArray(response.data)) {
-            dados = response.data;
-          }
-        }
-        
-        console.log('Final dados array:', dados);
-        console.log('Dados length:', dados.length);
-        
-        // Set data synchronously
-        this.camaraDespesas = dados;
-        this.totalReceipts = this.camaraDespesas.length;
-        this.loadingReceipts = false;
-        this.apiError = null;
-        
-        // Update comparative table data and total expenses
-        this.updateComparativeTableData();
-        this.updateTotalExpenses();
-        
-        // Scroll to top after data loads
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        
-        console.log('After setting - camaraDespesas.length:', this.camaraDespesas.length);
-        console.log('loadingReceipts set to:', this.loadingReceipts);
-        
-        if (this.camaraDespesas.length === 0) {
-          console.warn('No receipts found. Try a different year or check if the parliamentarian has expenses.');
-        }
-      },
-      error: (error) => {
-        console.error('Erro ao buscar despesas da Câmara:', error);
-        console.error('Error details:', {
-          message: error.message || error,
-          status: error.status,
-          statusText: error.statusText,
-          details: error.details,
-          parliamentarianId: parliamentarianId,
-          year: this.selectedYear,
-          month: this.selectedMonth
-        });
-        
-        // Always reset loading state on error
-        this.camaraDespesas = [];
-        this.totalReceipts = 0;
-        this.loadingReceipts = false;
-        
-        // Set user-friendly error message
-        const errorMessage = typeof error === 'string' ? error : (error.message || error.statusText || 'Erro desconhecido');
-        
-        if (errorMessage.includes('No Câmara ID mapping')) {
-          this.apiError = 'Este parlamentar não possui mapeamento para a API da Câmara.';
-        } else if (errorMessage.includes('Recurso não encontrado') || errorMessage.includes('404')) {
-          // Check if it's a year issue
-          if (errorMessage.includes('ano=2025') || this.selectedYear === 2025) {
-            this.apiError = `Nenhum dado encontrado para ${this.selectedYear}. Tente selecionar ${this.selectedYear - 1} ou outro ano.`;
-          } else {
-            this.apiError = `Recurso não encontrado: ${errorMessage}. Verifique o ID do deputado e o ano selecionado.`;
-          }
-        } else if (error.status === 403 || error.status === 0) {
-          this.apiError = 'Erro de CORS ou proxy. Verifique se o servidor de desenvolvimento está rodando e o proxy está configurado corretamente.';
-        } else if (error.status === 404) {
-          this.apiError = `Deputado não encontrado ou sem dados para ${this.selectedYear}. Tente outro ano.`;
-        } else {
-          this.apiError = `Erro ao buscar recibos: ${errorMessage}. Status: ${error.status || 'N/A'}. Verifique o console para mais detalhes.`;
-        }
-      }
+    const params = new URLSearchParams({
+      legislatura: this.selectedYear >= 2023 ? '57' : '56',
+      ano: String(this.selectedYear),
+      mes: this.selectedMonth ? String(this.selectedMonth) : '',
+      por: 'deputado',
+      deputado: this.parlamentar?.camaraId
+        ? String(this.parlamentar.camaraId)
+        : '',
+      uf: '',
+      partido: '',
     });
+    return `https://www.camara.leg.br/transparencia/gastos-parlamentares?${params}`;
   }
+}
 
-  get paginatedReceipts(): any[] {
-    const start = (this.currentPage - 1) * this.itemsPerPage;
-    const end = start + this.itemsPerPage;
-    return this.camaraDespesas.slice(start, end);
-  }
+function sum(despesas: Despesa[]): number {
+  return despesas.reduce((total, despesa) => total + (despesa.valor || 0), 0);
+}
 
-  get totalPages(): number {
-    return Math.ceil(this.camaraDespesas.length / this.itemsPerPage);
-  }
-
-  goToPage(page: number): void {
-    if (page >= 1 && page <= this.totalPages) {
-      this.currentPage = page;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }
-
-  private scrollToFilterBar(): void {
-    setTimeout(() => {
-      const filterBar = document.querySelector('[data-filter-bar]');
-      if (filterBar) {
-        filterBar.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        // Fallback: scroll to top if filter bar not found
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    }, 100);
-  }
-
-  onYearChange(): void {
-    this.currentPage = 1;
-    this.loadCamaraDespesas();
-    this.scrollToFilterBar();
-  }
-
-  selectMonth(month: number): void {
-    // Toggle: if same month is clicked, deselect it
-    if (this.selectedMonth === month) {
-      this.selectedMonth = null;
-    } else {
-      this.selectedMonth = month;
-    }
-    this.currentPage = 1;
-    this.loadCamaraDespesas();
-    this.scrollToFilterBar();
-  }
-
-  onMonthChange(): void {
-    this.currentPage = 1;
-    this.loadCamaraDespesas();
-    this.scrollToFilterBar();
-  }
-
-  clearMonthFilter(): void {
-    this.selectedMonth = null;
-    this.currentPage = 1;
-    this.loadCamaraDespesas();
-    this.scrollToFilterBar();
-  }
-
-  openReceipt(url: string): void {
-    if (url) {
-      window.open(url, '_blank');
-    }
-  }
-
-  private _comparativeTableData: any[] = [];
-  
-  get comparativeTableData(): any[] {
-    return this._comparativeTableData;
-  }
-  
-  private updateComparativeTableData(): void {
-    if (!this.camaraDespesas || this.camaraDespesas.length === 0) {
-      this._comparativeTableData = [];
-      return;
-    }
-
-    // Group expenses by type and calculate totals
-    const expensesByType: { [key: string]: { tipoDespesa: string; valor: number; quantidade: number } } = 
-      this.camaraDespesas.reduce((acc: any, despesa: any) => {
-        const tipo = despesa.tipoDespesa || 'Outros';
-        const valor = despesa.valor || despesa.valorLiquido || 0;
-        
-        if (!acc[tipo]) {
-          acc[tipo] = {
-            tipoDespesa: tipo,
-            valor: 0,
-            quantidade: 0
-          };
-        }
-        
-        acc[tipo].valor += valor;
-        acc[tipo].quantidade += 1;
-        
-        return acc;
-      }, {});
-
-    // Convert to array and calculate percentage
-    const total = Object.values(expensesByType).reduce((sum: number, item: any) => {
-      return sum + (item.valor || 0);
-    }, 0);
-    
-    this._comparativeTableData = Object.values(expensesByType)
-      .map((item: any) => ({
-        ...item,
-        percentual: total > 0 ? ((item.valor || 0) / total * 100) : 0
-      }))
-      .sort((a: any, b: any) => (b.valor || 0) - (a.valor || 0));
-  }
-  
-  ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
-    if (this.myChart) {
-      this.myChart.destroy();
-    }
-  }
-
-  private _totalExpenses: number = 0;
-  
-  get totalExpenses(): number {
-    return this._totalExpenses;
-  }
-  
-  private updateTotalExpenses(): void {
-    if (!this.camaraDespesas || this.camaraDespesas.length === 0) {
-      this._totalExpenses = 0;
-      return;
-    }
-    this._totalExpenses = this.camaraDespesas.reduce((sum: number, despesa: any) => {
-      const valor = despesa.valor || despesa.valorLiquido || 0;
-      return sum + (typeof valor === 'number' ? valor : 0);
-    }, 0);
-  }
-
-  openCamaraSite(): void {
-    const url = this.buildCamaraUrl();
-    window.open(url, '_blank');
-  }
-
-  openCamaraComparativeTable(): void {
-    const url = this.buildCamaraUrl() + '#tabela-comparativa';
-    window.open(url, '_blank');
-  }
-
-  private buildCamaraUrl(): string {
-    // Base URL for Câmara transparency portal
-    let url = 'https://www.camara.leg.br/transparencia/gastos-parlamentares';
-    
-    const params: string[] = [];
-    
-    // Current legislature (57)
-    params.push('legislatura=57');
-    
-    // Year filter
-    if (this.selectedYear) {
-      params.push(`ano=${this.selectedYear}`);
-    }
-    
-    // Month filter (empty if not selected, otherwise use month number)
-    if (this.selectedMonth) {
-      params.push(`mes=${this.selectedMonth}`);
-    } else {
-      params.push('mes=');
-    }
-    
-    // Search by deputy
-    params.push('por=deputado');
-    
-    // Deputy ID (Câmara ID)
-    if (this.conversation && this.conversation.parliamentarianRanking) {
-      const parliamentarianId = this.conversation.parliamentarianRanking.parliamentarianId;
-      const camaraId = PARLIAMENTARIAN_TO_CAMARA_ID_MAP[parliamentarianId];
-      
-      if (camaraId) {
-        params.push(`deputado=${camaraId}`);
-      } else {
-        params.push('deputado=');
-        console.warn(`No Câmara ID mapping found for parliamentarian ID: ${parliamentarianId}`);
-      }
-    } else {
-      params.push('deputado=');
-    }
-    
-    // Empty filters for UF and Partido
-    params.push('uf=');
-    params.push('partido=');
-    
-    // Construct final URL
-    return url + '?' + params.join('&');
-  }
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }

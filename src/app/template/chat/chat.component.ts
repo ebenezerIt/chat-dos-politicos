@@ -1,9 +1,11 @@
 import { Component, EventEmitter, OnInit, Output } from '@angular/core';
 import { ParliamentarianDataResponse } from '../../politicos/ParlamentarianResponseDtos';
-import { Subscription } from 'rxjs';
+import { asapScheduler, Subscription } from 'rxjs';
+import { observeOn } from 'rxjs/operators';
 import { Store } from '@ngrx/store';
 import { parliamentariansReducerInterface } from '../../stores/parliamentarians/parliamentarians.reducer';
 import { RouteEnum } from '../../constants/route-enum';
+import { RoutesReducerInterface } from '../../stores/routes/route.reducer';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ChatListType } from '../../constants/chat-list-type';
 import { LawVoteType } from '../../constants/law-vote-type';
@@ -31,6 +33,8 @@ export class ChatComponent implements OnInit {
   RouteEnum = RouteEnum;
   currentLaw;
   currentChat: ChatListType;
+  // Only the votes page opens at the bottom, like a chat; the others open at the top
+  selectedRoute: RouteEnum;
   vt;
   filter: Filter;
   states = ESTADOS;
@@ -40,7 +44,10 @@ export class ChatComponent implements OnInit {
 
   constructor(
     private route: ActivatedRoute,
-    store: Store<{ parliamentarians: parliamentariansReducerInterface }>,
+    store: Store<{
+      parliamentarians: parliamentariansReducerInterface;
+      route: RoutesReducerInterface;
+    }>,
     private router: Router,
     public dialog: MatDialog,
     private filterStorageService: FilterStorageService
@@ -49,6 +56,10 @@ export class ChatComponent implements OnInit {
       this.conversation = parliamentarians.currentConversation;
       this.currentLaw = parliamentarians.currentLaw;
       this.currentChat = parliamentarians.chatListType;
+    });
+    // The pages set the route while they are created, during this view's check
+    store.select('route').pipe(observeOn(asapScheduler)).subscribe(route => {
+      this.selectedRoute = route.selectedRoute;
     });
 
     this.filter = this.filterStorageService.userFilters;

@@ -56,7 +56,10 @@
       id="body"
       #bodyScroll
       [scrollTop]="
-        currentChat === CHAT_LIST_TYPE.VOTE ? bodyScroll.scrollHeight : 0
+        currentChat === CHAT_LIST_TYPE.VOTE &&
+        selectedRoute === RouteEnum.VOTES
+          ? bodyScroll.scrollHeight
+          : 0
       "
     >
       <app-share-button fxHide.gt-sm></app-share-button>

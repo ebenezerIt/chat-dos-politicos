@@ -49,3 +49,6 @@ Thumbs.db
 # Câmara votes snapshot, rebuilt by `npm run update-votes` and by the deploy workflow
 /src/assets/data/votacoes.json
 /src/assets/data/votos/
+
+# Senado expenses snapshot, rebuilt by `npm run update-senado-despesas` and by the deploy workflow
+/src/assets/data/senado-despesas/

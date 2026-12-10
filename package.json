@@ -11,7 +11,8 @@
     "format": "prettier --write \"src/**/*.{ts,html,scss,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss,css,json}\"",
     "update-ranking": "node scripts/update-ranking-snapshot.mjs",
-    "update-votes": "node scripts/update-votes-snapshot.mjs"
+    "update-votes": "node scripts/update-votes-snapshot.mjs",
+    "update-senado-despesas": "node scripts/update-senado-despesas-snapshot.mjs"
   },
   "private": true,
   "dependencies": {

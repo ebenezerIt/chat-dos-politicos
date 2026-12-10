@@ -297,3 +297,27 @@ export class Estado {
   sigla: string;
   nome: string;
 }
+
+/** One main plenary vote from the Câmara open data snapshot (assets/data/votacoes.json) */
+export interface CamaraVotacao {
+  id: string;
+  data: string;
+  titulo: string;
+  ementa: string;
+  resultado: string;
+  aprovacao: number | null;
+  votosSim: number | null;
+  votosNao: number | null;
+  idProposicao: number | null;
+}
+
+export interface CamaraVotacoesSnapshot {
+  lastSync: string;
+  votacoes: CamaraVotacao[];
+}
+
+/**
+ * [votacaoId, voteCode]; codes: 1 Sim, 2 Não, 3 Abstenção, 4 Obstrução, 6 Artigo 17
+ * (the president of the Câmara does not vote)
+ */
+export type CamaraDeputyVote = [string, number];

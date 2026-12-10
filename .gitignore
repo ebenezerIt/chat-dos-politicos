@@ -45,3 +45,7 @@ testem.log
 .DS_Store
 Thumbs.db
 /.angular
+
+# Câmara votes snapshot, rebuilt by `npm run update-votes` and by the deploy workflow
+/src/assets/data/votacoes.json
+/src/assets/data/votos/

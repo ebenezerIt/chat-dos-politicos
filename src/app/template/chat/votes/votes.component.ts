@@ -43,6 +43,7 @@ export class VotesComponent implements OnDestroy {
 
   openDialog(law: any): void {
     this.dialog.open(DialogComponent, {
+      autoFocus: false,
       data: {
         message: law.description,
         title: law.myRankingTitle || law.number,
